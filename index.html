@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>COCO-SSD Object Detection</title>
+  <!-- โหลดไลบรารี TensorFlow.js และโมเดล COCO-SSD -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #f4f6f9;
+      color: #333;
+      text-align: center;
+      padding: 20px;
+      margin: 0;
+    }
+    .container {
+      max-width: 850px;
+      margin: 0 auto;
+      background: #ffffff;
+      padding: 25px;
+      border-radius: 12px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    }
+    h1 {
+      margin-top: 0;
+      color: #2c3e50;
+    }
+    #status {
+      font-size: 16px;
+      font-weight: bold;
+      color: #e67e22;
+      margin-bottom: 15px;
+    }
+    .controls {
+      margin: 15px 0;
+    }
+    input[type="file"] {
+      padding: 8px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    canvas {
+      max-width: 100%;
+      height: auto;
+      margin-top: 15px;
+      border: 2px solid #e0e0e0;
+      border-radius: 8px;
+      display: none;
+    }
+    #resultList {
+      text-align: left;
+      max-width: 500px;
+      margin: 20px auto 0;
+      padding-left: 20px;
+    }
+    #resultList li {
+      margin: 6px 0;
+      font-size: 15px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>COCO-SSD Object Detection</h1>
+    <p>อัปโหลดรูปภาพเพื่อตรวจจับวัตถุหลายชิ้นพร้อมวาดกรอบสี่เหลี่ยมบอกตำแหน่ง (Bounding Box)</p>
+    <div id="status">กำลังโหลดโมเดล COCO-SSD กรุณารอสักครู่...</div>
+
+    <div class="controls">
+      <input type="file" id="imageUpload" accept="image/*" disabled>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <h3>รายการวัตถุที่ตรวจพบ:</h3>
+    <ul id="resultList">
+      <li>ยังไม่มีข้อมูล</li>
+    </ul>
+  </div>
+
+  <script>
+    const statusDiv = document.getElementById('status');
+    const imageUpload = document.getElementById('imageUpload');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const resultList = document.getElementById('resultList');
+    let model = null;
+
+    // 1. โหลดโมเดล COCO-SSD
+    async function loadModel() {
+      try {
+        model = await cocoSsd.load();
+        statusDiv.textContent = 'โหลดโมเดลสำเร็จ! กรุณาเลือกไฟล์รูปภาพ';
+        statusDiv.style.color = '#27ae60';
+        imageUpload.disabled = false;
+      } catch (error) {
+        statusDiv.textContent = 'เกิดข้อผิดพลาดในการโหลดโมเดล: ' + error.message;
+        statusDiv.style.color = '#e74c3c';
+      }
+    }
+
+    // 2. เมื่อผู้ใช้อัปโหลดรูปภาพ
+    imageUpload.addEventListener('change', (event) => {
+      const file = event.target.files[0];
+      if (!file || !model) return;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = async () => {
+          // ปรับขนาด Canvas ให้เท่ากับรูปภาพ
+          canvas.width = img.width;
+          canvas.height = img.height;
+          canvas.style.display = 'block';
+
+          // วาดรูปภาพต้นฉบับลงบน Canvas
+          ctx.drawImage(img, 0, 0);
+
+          statusDiv.textContent = 'กำลังตรวจจับวัตถุ...';
+          statusDiv.style.color = '#2980b9';
+
+          // 3. สั่งให้โมเดลตรวจจับวัตถุ
+          const predictions = await model.detect(img);
+
+          statusDiv.textContent = `ตรวจจับเสร็จสิ้น พบวัตถุทั้งหมด ${predictions.length} ชิ้น`;
+          statusDiv.style.color = '#27ae60';
+
+          // 4. วาดกรอบสี่เหลี่ยมและแสดงรายการผลลัพธ์
+          drawPredictions(predictions, img.width);
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    function drawPredictions(predictions, imgWidth) {
+      resultList.innerHTML = '';
+
+      if (predictions.length === 0) {
+        resultList.innerHTML = '<li>ไม่พบวัตถุที่รู้จักในรูปภาพนี้</li>';
+        return;
+      }
+
+      // ปรับขนาดเส้นและตัวหนังสือให้เหมาะกับขนาดรูปภาพ
+      const lineWidth = Math.max(2, Math.round(imgWidth / 250));
+      const fontSize = Math.max(14, Math.round(imgWidth / 40));
+
+      predictions.forEach((prediction) => {
+        const [x, y, width, height] = prediction.bbox;
+        const label = `${prediction.class} (${(prediction.score * 100).toFixed(1)}%)`;
+
+        // วาดกรอบสี่เหลี่ยม
+        ctx.strokeStyle = '#00FF00';
+        ctx.lineWidth = lineWidth;
+        ctx.strokeRect(x, y, width, height);
+
+        // วาดพื้นหลังข้อความ
+        ctx.font = `bold ${fontSize}px Arial`;
+        const textWidth = ctx.measureText(label).width;
+        const textHeight = fontSize + 6;
+        const textY = y > textHeight ? y - textHeight : y;
+
+        ctx.fillStyle = '#00FF00';
+        ctx.fillRect(x, textY, textWidth + 10, textHeight);
+
+        // วาดข้อความชื่อวัตถุและค่าความมั่นใจ
+        ctx.fillStyle = '#000000';
+        ctx.fillText(label, x + 5, textY + fontSize);
+
+        // เพิ่มรายการลงในลิสต์ด้านล่าง
+        const li = document.createElement('li');
+        li.textContent = `${prediction.class} — ความมั่นใจ ${(prediction.score * 100).toFixed(2)}%`;
+        resultList.appendChild(li);
+      });
+    }
+
+    loadModel();
+  </script>
+</body>
+</html>
